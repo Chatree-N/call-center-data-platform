@@ -1,4 +1,4 @@
-# Call Center Performance Data Product
+# Call Center Performance Data Platform
 
 An end-to-end data pipeline that turns call center activity into daily KPIs for supervisors:
 Python generator, Google Cloud Storage, BigQuery, dbt and Airflow.
