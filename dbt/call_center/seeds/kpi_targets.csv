@@ -1,0 +1,7 @@
+kpi_name,target,effective_from
+abandon_rate,0.08,2026-09-01
+sla_20s,0.80,2026-09-01
+aht_sec,300,2026-09-01
+csat,4.20,2026-09-01
+callback_rate,0.80,2026-09-01
+occupancy,0.30,2026-09-01

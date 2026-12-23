@@ -1,0 +1,45 @@
+version: 2
+
+# Dashboard pages and the report models behind them (see docs/DASHBOARD_MAP.md).
+# No url yet: the dashboard is not published.
+exposures:
+  - name: cc_dashboard_overview
+    label: Call center dashboard - Overview
+    type: dashboard
+    maturity: low
+    description: Page 1. Daily KPI scorecards and trends (abandon rate, SLA 20s, AHT, callback, occupancy, CSAT).
+    owner:
+      name: Call Center Analytics Team
+    depends_on:
+      - ref('daily_kpi')
+
+  - name: cc_dashboard_interval
+    label: Call center dashboard - Interval
+    type: dashboard
+    maturity: low
+    description: Page 2. Call volume and abandon rate by hour of day.
+    owner:
+      name: Call Center Analytics Team
+    depends_on:
+      - ref('interval_volume')
+
+  - name: cc_dashboard_agent
+    label: Call center dashboard - Agent
+    type: dashboard
+    maturity: low
+    description: Page 3. Agent performance (calls answered, AHT, occupancy, CSAT).
+    owner:
+      name: Call Center Analytics Team
+    depends_on:
+      - ref('agent_performance')
+
+  - name: cc_dashboard_category_callback
+    label: Call center dashboard - Category and Callback
+    type: dashboard
+    maturity: low
+    description: Page 4. Ticket categories (volume, escalation, resolution) and follow-up of abandoned calls.
+    owner:
+      name: Call Center Analytics Team
+    depends_on:
+      - ref('category_performance')
+      - ref('abandoned_callback')

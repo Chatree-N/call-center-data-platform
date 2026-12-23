@@ -1,0 +1,335 @@
+version: 2
+
+# Reports feed Data Studio. Totals are columns, rates are computed from totals (macros/kpi.sql).
+# For any period: SUM(numerator) / SUM(denominator), never the average of the daily rates.
+# No report has a customer name, phone or phone hash.
+
+models:
+  - name: daily_kpi
+    description: >
+      KPI รายวัน 1 แถว = 1 วัน (91 วัน) สำหรับหน้า Overview ตัวนับอยู่ก่อน อัตราส่วนอยู่ท้ายตาราง
+      ถ้าดูเป็นช่วงเวลา ให้ SUM(ตัวตั้ง) / SUM(ตัวหาร) ห้ามเฉลี่ยเปอร์เซ็นต์รายวัน
+    columns:
+      - name: date_day
+        description: วันที่ (คีย์ของตาราง)
+        tests:
+          - unique
+          - not_null
+          - relationships:
+              to: ref('dim_date')
+              field: date_day
+      - name: day_name
+        description: ชื่อวันในสัปดาห์
+      - name: week_start_date
+        description: วันจันทร์ของสัปดาห์นั้น ใช้จัดกลุ่มรายสัปดาห์
+      - name: is_weekend
+        description: เสาร์หรืออาทิตย์
+      - name: is_holiday
+        description: วันหยุดตาม seed holidays
+      - name: incoming
+        description: จำนวนสายเข้า (inbound นับเป็นสาย ไม่ใช่ leg) เป็นตัวหารของ abandon_rate และ sla_20s_rate
+        tests: [not_null]
+      - name: answered
+        description: สายเข้าที่มี agent รับ เป็นตัวหารของ aht_sec
+        tests: [not_null]
+      - name: abandoned
+        description: สายเข้าที่ไม่มี agent รับ = incoming - answered เป็นตัวตั้งของ abandon_rate และตัวหารของ callback_rate
+        tests: [not_null]
+      - name: abandoned_ivr
+        description: abandoned ที่หลุดที่ IVR
+      - name: abandoned_queue
+        description: abandoned ที่หลุดตอนรอคิว
+      - name: abandoned_agent_no_answer
+        description: abandoned ที่ agent ไม่รับแล้วลูกค้าวางสาย
+      - name: answered_within_sla
+        description: สายที่ agent ที่รับจริงใช้เวลาเสียงเรียกไม่เกิน 20 วินาที เป็นตัวตั้งของ sla_20s_rate
+      - name: talk_sec_answered
+        description: เวลาคุยรวม (วินาที) ของสายเข้าที่รับแล้ว เป็นตัวตั้งของ aht_sec
+      - name: callbacks_made
+        description: abandoned ที่มีสายโทรกลับภายใน 24 ชม. เป็นตัวตั้งของ callback_rate
+      - name: callbacks_answered
+        description: abandoned ที่โทรกลับแล้วลูกค้ารับสาย
+      - name: outbound_calls
+        description: จำนวนสายออกทั้งหมดของวันนั้น
+      - name: agent_talk_sec
+        description: เวลาคุยรวม inbound + outbound ของ agent ที่มีกะวันนั้น เป็นตัวตั้งของ occupancy
+      - name: available_sec
+        description: เวลากะลบเวลาพัก (วินาที) เป็นตัวหารของ occupancy
+      - name: csat_responses
+        description: จำนวนผู้ตอบ CSAT ในวันนั้น (นับตามวันที่ตอบ) แสดงคู่กับ csat_avg เสมอ
+      - name: csat_score_sum
+        description: ผลรวมคะแนน CSAT เป็นตัวตั้งของ csat_avg
+      - name: target_abandon_rate
+        description: เป้า abandon rate จาก seed kpi_targets (แถวล่าสุดที่ effective_from ไม่เกินวันนั้น)
+        tests: [not_null]
+      - name: target_sla_20s
+        description: เป้า SLA 20 วินาที
+        tests: [not_null]
+      - name: target_aht_sec
+        description: เป้า AHT (วินาที)
+        tests: [not_null]
+      - name: target_csat
+        description: เป้า CSAT
+        tests: [not_null]
+      - name: target_callback_rate
+        description: เป้า callback rate
+        tests: [not_null]
+      - name: target_occupancy
+        description: เป้า occupancy
+        tests: [not_null]
+      - name: abandon_rate
+        description: abandoned / incoming ว่างถ้าไม่มีสายเข้า
+      - name: sla_20s_rate
+        description: answered_within_sla / incoming ว่างถ้าไม่มีสายเข้า
+      - name: aht_sec
+        description: talk_sec_answered / answered (วินาที) ว่างถ้าไม่มีสายที่รับ
+      - name: callback_rate
+        description: callbacks_made / abandoned ว่างถ้าไม่มี abandoned
+      - name: occupancy
+        description: agent_talk_sec / available_sec ค่าประมาณ เพราะไม่มีข้อมูล hold และ wrap-up ว่างถ้าไม่มีกะ
+      - name: csat_avg
+        description: csat_score_sum / csat_responses ว่างถ้าไม่มีผู้ตอบ
+
+  - name: interval_volume
+    description: >
+      ปริมาณสายรายชั่วโมง 1 แถว = 1 วัน x 1 ชั่วโมง (08-19) ครบทุกช่องแม้ไม่มีสาย (11 ช่องมี incoming = 0)
+      สำหรับหน้า Interval agents_on_shift นับ agent ที่กะครอบคลุมทั้งชั่วโมง
+    columns:
+      - name: interval_id
+        description: คีย์ วันที่-ชั่วโมง (เช่น 2026-09-01-08)
+        tests:
+          - unique
+          - not_null
+      - name: date_day
+        description: วันที่ (partition)
+        tests:
+          - not_null
+          - relationships:
+              to: ref('dim_date')
+              field: date_day
+      - name: call_hour
+        description: ชั่วโมงเริ่มต้น 8-19 (cluster)
+        tests:
+          - not_null
+          - accepted_values:
+              values: [8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+              quote: false
+      - name: interval_start_at
+        description: เวลาเริ่มชั่วโมง
+      - name: day_name
+        description: ชื่อวันในสัปดาห์
+      - name: is_weekend
+        description: เสาร์หรืออาทิตย์
+      - name: is_holiday
+        description: วันหยุดตาม seed holidays
+      - name: incoming
+        description: สายเข้าที่เริ่มในชั่วโมงนั้น
+        tests: [not_null]
+      - name: answered
+        description: สายเข้าที่ agent รับ
+      - name: abandoned
+        description: สายเข้าที่ไม่มี agent รับ
+      - name: answered_within_sla
+        description: สายที่ agent รับภายใน 20 วินาทีของเสียงเรียก
+      - name: outbound_calls
+        description: สายออกที่เริ่มในชั่วโมงนั้น
+      - name: agents_on_shift
+        description: จำนวน agent ที่กะครอบคลุมทั้งชั่วโมง (ไม่หักเวลาพัก) รวมข้ามวันได้เป็น agent-hours
+        tests: [not_null]
+      - name: abandon_rate
+        description: abandoned / incoming ว่างถ้าไม่มีสายเข้า
+      - name: sla_20s_rate
+        description: answered_within_sla / incoming ว่างถ้าไม่มีสายเข้า
+      - name: calls_per_agent
+        description: incoming / agents_on_shift ว่างถ้าไม่มี agent
+
+  - name: agent_performance
+    description: >
+      ผลงาน agent รายวัน 1 แถว = 1 agent ใน 1 วันที่มีกิจกรรมใด ๆ (กะ สาย ticket หรือ CSAT)
+      ไม่ใช่แค่วันที่มีกะ เพราะ ticket และ CSAT ตกในวันที่ไม่มีกะด้วย แถวเหล่านั้น available_sec = 0 และไม่มี occupancy
+      AHT นับเฉพาะสายเข้าที่รับ ส่วนเวลาคุยสายออกแยกไว้ที่ outbound_talk_sec
+    columns:
+      - name: agent_day_id
+        description: คีย์ agent_id-วันที่
+        tests:
+          - unique
+          - not_null
+      - name: activity_date
+        description: วันที่ของกิจกรรม (partition)
+        tests:
+          - not_null
+          - relationships:
+              to: ref('dim_date')
+              field: date_day
+      - name: agent_id
+        description: รหัส agent (cluster)
+        tests:
+          - not_null
+          - relationships:
+              to: ref('dim_agents')
+              field: agent_id
+      - name: agent_name
+        description: ชื่อ agent (ข้อมูลสมมติ)
+      - name: team
+        description: ทีมของ agent
+      - name: has_shift
+        description: วันนั้นมีกะหรือไม่
+      - name: available_sec
+        description: เวลากะลบเวลาพัก (วินาที) 0 ถ้าไม่มีกะ เป็นตัวหารของ occupancy
+      - name: calls_answered
+        description: สายเข้าที่ agent รับ เป็นตัวหารของ aht_sec
+      - name: inbound_talk_sec
+        description: เวลาคุยของสายเข้าที่รับ (วินาที) เป็นตัวตั้งของ aht_sec
+      - name: outbound_calls
+        description: สายออกที่ agent โทร
+      - name: outbound_talk_sec
+        description: เวลาคุยของสายออกที่ลูกค้ารับ (วินาที)
+      - name: agent_talk_sec
+        description: inbound_talk_sec + outbound_talk_sec เป็นตัวตั้งของ occupancy
+      - name: tickets_created
+        description: ticket ที่ agent เปิดในวันนั้น
+      - name: csat_responses
+        description: จำนวนผู้ตอบ CSAT ที่เป็นของ agent ในวันที่ตอบ
+      - name: csat_score_sum
+        description: ผลรวมคะแนน CSAT เป็นตัวตั้งของ csat_avg
+      - name: aht_sec
+        description: inbound_talk_sec / calls_answered (วินาที) ว่างถ้าไม่มีสายที่รับ
+      - name: occupancy
+        description: agent_talk_sec / available_sec ค่าประมาณ ว่างถ้าไม่มีกะ
+      - name: csat_avg
+        description: csat_score_sum / csat_responses ว่างถ้าไม่มีผู้ตอบ
+
+  - name: abandoned_callback
+    description: >
+      สายเข้าที่ abandoned 1 แถว = 1 สาย ใช้ดูการโทรกลับ ไม่มีชื่อหรือเบอร์ลูกค้า
+      สายออก 1 สายอาจเป็น callback แรกของหลายสาย abandoned ได้ (ลูกค้าคนเดียวกัน)
+      is_callback_window_complete = false คือหน้าต่าง 24 ชม. เลยวันสุดท้ายของข้อมูล อัตรา callback ไม่ถูกปรับตามค่านี้
+    columns:
+      - name: call_id
+        description: รหัสสาย (คีย์)
+        tests:
+          - unique
+          - not_null
+          - relationships:
+              to: ref('fct_calls')
+              field: call_id
+      - name: call_date
+        description: วันที่สายเข้า (partition)
+        tests:
+          - not_null
+          - relationships:
+              to: ref('dim_date')
+              field: date_day
+      - name: call_hour
+        description: ชั่วโมงที่สายเข้า
+      - name: call_started_at
+        description: เวลาเริ่มสาย
+      - name: call_ended_at
+        description: เวลาจบสาย (จุดเริ่มนับ 24 ชม.)
+      - name: customer_id
+        description: รหัสลูกค้า (ไม่ใช่เบอร์)
+        tests:
+          - relationships:
+              to: ref('dim_customers')
+              field: customer_id
+      - name: customer_type
+        description: ประเภทลูกค้า
+      - name: segment
+        description: กลุ่มลูกค้า
+      - name: abandon_stage
+        description: จุดที่ลูกค้าหลุด ivr, queue หรือ agent_no_answer (cluster)
+        tests:
+          - not_null
+          - accepted_values:
+              values: [ivr, queue, agent_no_answer]
+      - name: abandon_wait_sec
+        description: เวลารอก่อนหลุด (วินาที)
+      - name: queue_wait_sec
+        description: เวลารอในคิว (วินาที)
+      - name: had_no_answer_leg
+        description: มี agent ที่ไม่รับก่อนหลุดหรือก่อนมีคนรับ
+      - name: callback_made
+        description: มีสายโทรกลับภายใน 24 ชม.
+      - name: callback_attempts
+        description: จำนวนสายโทรกลับใน 24 ชม.
+      - name: callback_answered
+        description: มีสายโทรกลับที่ลูกค้ารับ
+      - name: callback_status
+        description: answered, not_answered หรือ no_callback
+        tests:
+          - not_null
+          - accepted_values:
+              values: [answered, not_answered, no_callback]
+      - name: first_callback_call_id
+        description: รหัสสายออกแรกที่โทรกลับ
+        tests:
+          - relationships:
+              to: ref('fct_calls')
+              field: call_id
+      - name: first_callback_at
+        description: เวลาที่โทรกลับครั้งแรก
+      - name: callback_delay_min
+        description: นาทีจากสายจบถึงโทรกลับครั้งแรก
+      - name: callback_delay_bucket
+        description: ช่วงเวลาโทรกลับ <=30 min, 30-60 min, 1-4 h, 4-24 h หรือ no_callback
+        tests:
+          - not_null
+          - accepted_values:
+              values: ['<=30 min', '30-60 min', '1-4 h', '4-24 h', 'no_callback']
+      - name: callback_agent_id
+        description: agent ที่โทรกลับครั้งแรก
+        tests:
+          - relationships:
+              to: ref('dim_agents')
+              field: agent_id
+      - name: callback_agent_name
+        description: ชื่อ agent ที่โทรกลับครั้งแรก
+      - name: is_callback_window_complete
+        description: หน้าต่าง 24 ชม. หลังสายจบอยู่ในช่วงข้อมูลครบหรือไม่
+
+  - name: category_performance
+    description: >
+      ticket รายวันตามหมวด 1 แถว = 1 วันที่เปิด x 1 หมวด ครบทุกคู่แม้ไม่มี ticket (8 ช่องเป็น 0)
+      ไม่มี CSAT ในตารางนี้ เวลาแก้ไขเฉลี่ยนับเฉพาะ ticket ที่ปิดแล้ว ณ สิ้นช่วงข้อมูล
+      ช่วงท้ายจึงต่ำกว่าจริง (ดู tickets_open)
+    columns:
+      - name: category_day_id
+        description: คีย์ category_id-วันที่
+        tests:
+          - unique
+          - not_null
+      - name: date_day
+        description: วันที่เปิด ticket (partition)
+        tests:
+          - not_null
+          - relationships:
+              to: ref('dim_date')
+              field: date_day
+      - name: category_id
+        description: รหัสหมวด (cluster)
+        tests:
+          - not_null
+          - relationships:
+              to: ref('dim_categories')
+              field: category_id
+      - name: category_name
+        description: ชื่อหมวด
+      - name: category_group
+        description: กลุ่มของหมวด
+      - name: tickets_created
+        description: ticket ที่เปิดในวันนั้น เป็นตัวหารของ escalation_rate และ closed_rate
+        tests: [not_null]
+      - name: tickets_closed
+        description: ticket ที่ปิดแล้ว ณ สิ้นช่วงข้อมูล
+      - name: tickets_open
+        description: ticket ที่ยังเปิดอยู่ ณ สิ้นช่วงข้อมูล
+      - name: tickets_escalated
+        description: ticket ที่ escalate
+      - name: resolution_min_sum
+        description: ผลรวมนาทีที่ใช้ปิด (เฉพาะ ticket ที่ปิดแล้ว)
+      - name: escalation_rate
+        description: tickets_escalated / tickets_created ว่างถ้าไม่มี ticket
+      - name: closed_rate
+        description: tickets_closed / tickets_created ว่างถ้าไม่มี ticket
+      - name: avg_resolution_hours
+        description: resolution_min_sum / (tickets_closed x 60) เป็นชั่วโมง ว่างถ้าไม่มี ticket ที่ปิด

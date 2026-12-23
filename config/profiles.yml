@@ -1,0 +1,27 @@
+# dbt profile for the Airflow container (DBT_PROFILES_DIR=/opt/airflow/config).
+# No secrets here: only the key path and values read from environment variables.
+call_center:
+  target: dev
+  outputs:
+    dev:
+      type: bigquery
+      method: service-account
+      keyfile: /opt/airflow/keys/dbt.json
+      project: "{{ env_var('GCP_PROJECT_ID') }}"
+      dataset: dbt_dev
+      location: us-central1
+      threads: 4
+      priority: interactive
+      job_execution_timeout_seconds: 300
+      job_retries: 1
+    prod:
+      type: bigquery
+      method: service-account
+      keyfile: /opt/airflow/keys/dbt.json
+      project: "{{ env_var('GCP_PROJECT_ID') }}"
+      dataset: call_center_dbt
+      location: us-central1
+      threads: 4
+      priority: interactive
+      job_execution_timeout_seconds: 300
+      job_retries: 1

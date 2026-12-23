@@ -1,0 +1,24 @@
+# generated data
+data/*
+!data/.gitkeep
+
+# credentials (never commit)
+keys/
+*-key.json
+credentials*.json
+.env
+
+# local
+.venv/
+__pycache__/
+.DS_Store
+
+# airflow / dbt runtime
+logs/*
+!logs/.gitkeep
+dbt/**/target/
+dbt/**/logs/
+dbt/**/dbt_packages/
+
+# dbt writes a usage-stats user id next to profiles.yml
+config/.user.yml

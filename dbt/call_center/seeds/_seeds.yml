@@ -1,0 +1,28 @@
+version: 2
+
+seeds:
+  - name: kpi_targets
+    description: เป้าหมาย KPI (อัตราเป็นสัดส่วน 0-1, aht_sec เป็นวินาที, csat เป็นคะแนน 1-5) ใช้ค่าล่าสุดที่ effective_from ไม่เกินวันนั้น
+    columns:
+      - name: kpi_name
+        description: ชื่อ KPI
+        tests:
+          - not_null
+          - accepted_values:
+              values: [abandon_rate, sla_20s, aht_sec, csat, callback_rate, occupancy]
+      - name: target
+        description: ค่าเป้าหมาย
+        tests: [not_null]
+      - name: effective_from
+        description: วันที่เป้านี้เริ่มใช้
+        tests: [not_null]
+
+  - name: holidays
+    description: วันหยุดนักขัตฤกษ์ในช่วงข้อมูล
+    columns:
+      - name: date
+        description: วันที่
+        tests: [unique, not_null]
+      - name: holiday_name
+        description: ชื่อวันหยุด
+        tests: [not_null]

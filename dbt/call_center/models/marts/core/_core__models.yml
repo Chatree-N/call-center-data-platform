@@ -1,0 +1,369 @@
+version: 2
+
+models:
+  - name: dim_date
+    description: 1 แถวต่อ 1 วันของช่วงข้อมูล (2026-09-01 ถึง 2026-11-30) สัปดาห์เริ่มวันจันทร์ วันหยุดมาจาก seed holidays
+    columns:
+      - name: date_day
+        description: วันที่ (key)
+        tests: [unique, not_null]
+      - name: year
+        description: ปี
+      - name: month
+        description: เดือน (1-12)
+      - name: month_name
+        description: ชื่อเดือน
+      - name: day_of_month
+        description: วันที่ในเดือน
+      - name: day_of_week
+        description: วันในสัปดาห์ 1 = จันทร์ ถึง 7 = อาทิตย์
+        tests:
+          - accepted_values:
+              values: [1, 2, 3, 4, 5, 6, 7]
+              quote: false
+      - name: day_name
+        description: ชื่อวัน
+      - name: week_start_date
+        description: วันจันทร์ของสัปดาห์นั้น
+      - name: is_weekend
+        description: เสาร์หรืออาทิตย์
+        tests: [not_null]
+      - name: is_holiday
+        description: วันหยุดนักขัตฤกษ์
+        tests: [not_null]
+      - name: holiday_name
+        description: ชื่อวันหยุด
+
+  - name: dim_customers
+    description: 1 แถวต่อ 1 ลูกค้า ไม่มีชื่อ เบอร์ หรือ hash ของเบอร์
+    columns:
+      - name: customer_id
+        description: รหัสลูกค้า (key)
+        tests: [unique, not_null]
+      - name: customer_type
+        description: ประเภทลูกค้า
+      - name: segment
+        description: กลุ่มลูกค้า
+      - name: province
+        description: จังหวัด
+      - name: signup_date
+        description: วันที่สมัคร (ลูกค้าเก่าก่อนช่วงข้อมูลมีวันที่จริง)
+      - name: is_new_customer
+        description: สมัครในช่วงข้อมูล (ตั้งแต่ 2026-09-01)
+        tests: [not_null]
+
+  - name: dim_agents
+    description: 1 แถวต่อ 1 agent (ข้อมูลสมมติ)
+    columns:
+      - name: agent_id
+        description: รหัส agent (key)
+        tests: [unique, not_null]
+      - name: agent_name
+        description: ชื่อ agent
+      - name: extension
+        description: เบอร์ภายใน
+      - name: team
+        description: ทีม
+      - name: hire_date
+        description: วันที่เริ่มงาน
+
+  - name: dim_categories
+    description: 1 แถวต่อ 1 หมวดของ ticket
+    columns:
+      - name: category_id
+        description: รหัสหมวด (key)
+        tests: [unique, not_null]
+      - name: category_name
+        description: ชื่อหมวด
+      - name: category_group
+        description: กลุ่มของหมวด
+
+  - name: fct_calls
+    description: >
+      1 แถวต่อ 1 สาย (inbound และ outbound) flag ของ KPI (is_answered, is_abandoned, is_within_sla_20s)
+      เป็นของสาย inbound เท่านั้น สาย outbound เป็น false ใช้ is_connected กับสายออก
+      ticket นับต่อสายใน ticket_count ไม่ได้ join เข้ามา
+    columns:
+      - name: call_id
+        description: รหัสสาย (key)
+        tests: [unique, not_null]
+      - name: customer_id
+        description: ลูกค้าเจ้าของเบอร์
+        tests:
+          - not_null
+          - relationships:
+              to: ref('dim_customers')
+              field: customer_id
+      - name: call_date
+        description: วันที่ของสาย (partition)
+        tests:
+          - not_null
+          - relationships:
+              to: ref('dim_date')
+              field: date_day
+      - name: call_hour
+        description: ชั่วโมงที่สายเริ่ม (8-19)
+        tests: [not_null]
+      - name: call_started_at
+        description: เวลาเริ่มสาย
+        tests: [not_null]
+      - name: call_ended_at
+        description: เวลาจบ leg สุดท้ายของสาย
+        tests: [not_null]
+      - name: direction
+        description: inbound หรือ outbound
+        tests:
+          - accepted_values:
+              values: [inbound, outbound]
+      - name: leg_count
+        description: จำนวน leg ของสาย
+      - name: answered_agent_id
+        description: agent ที่คุยกับลูกค้าจริง (inbound ที่รับ หรือ outbound ที่ลูกค้ารับ)
+        tests:
+          - relationships:
+              to: ref('dim_agents')
+              field: agent_id
+              config:
+                where: "answered_agent_id is not null"
+      - name: caller_agent_id
+        description: agent ที่โทรออก (เฉพาะ outbound)
+        tests:
+          - relationships:
+              to: ref('dim_agents')
+              field: agent_id
+              config:
+                where: "caller_agent_id is not null"
+      - name: is_answered
+        description: สาย inbound ที่มี agent รับ (outbound เป็น false)
+        tests: [not_null]
+      - name: is_abandoned
+        description: สาย inbound ที่ไม่มี agent รับ = incoming - answered (outbound เป็น false)
+        tests: [not_null]
+      - name: abandon_stage
+        description: จุดที่ลูกค้าหลุด ivr, queue หรือ agent_no_answer (ว่างถ้าไม่ใช่สายที่ abandoned)
+        tests:
+          - accepted_values:
+              values: [ivr, queue, agent_no_answer]
+              config:
+                where: "abandon_stage is not null"
+      - name: had_no_answer_leg
+        description: มี agent ที่ไม่รับสายอย่างน้อย 1 ครั้งก่อนมีคนรับหรือสายหลุด
+        tests: [not_null]
+      - name: is_connected
+        description: ลูกค้าได้คุยกับ agent (inbound ที่รับ หรือ outbound ที่ลูกค้ารับ)
+        tests: [not_null]
+      - name: is_within_sla_20s
+        description: รับแล้ว และ ringing ของ agent ที่รับ ไม่เกิน 20 วินาที
+        tests: [not_null]
+      - name: agent_ringing_sec
+        description: ringing ของ agent ที่รับจริง (วินาที) ไม่รวม agent ก่อนหน้าที่ไม่รับ
+      - name: talk_sec
+        description: เวลาคุย (วินาที) ของสาย inbound ที่รับ และสาย outbound
+      - name: queue_wait_sec
+        description: เวลารอใน Queue (วินาที) ว่างถ้าไม่เข้า Queue
+      - name: abandon_wait_sec
+        description: เวลาตั้งแต่เริ่มสายถึงวางสาย (วินาที) เฉพาะสายที่ abandoned
+      - name: ticket_count
+        description: จำนวน ticket ที่จับคู่กับสายนี้
+        tests: [not_null]
+      - name: callback_made
+        description: สายที่ abandoned มี outbound ไปลูกค้าคนเดิมภายใน 24 ชม. หลังสายจบ
+        tests: [not_null]
+      - name: callback_attempts
+        description: จำนวน outbound ที่โทรกลับภายใน 24 ชม.
+        tests: [not_null]
+      - name: first_callback_call_id
+        description: สาย outbound แรกที่โทรกลับ (outbound 1 สายเป็น callback แรกให้สาย abandoned ได้หลายสาย)
+        tests:
+          - relationships:
+              to: ref('fct_calls')
+              field: call_id
+              config:
+                where: "first_callback_call_id is not null"
+      - name: first_callback_at
+        description: เวลาที่โทรกลับครั้งแรก
+      - name: callback_delay_min
+        description: นาทีตั้งแต่สายที่ abandoned จบถึงการโทรกลับครั้งแรก
+      - name: callback_answered
+        description: มีการโทรกลับอย่างน้อย 1 ครั้งที่ลูกค้ารับ
+        tests: [not_null]
+
+  - name: fct_tickets
+    description: >
+      1 แถวต่อ 1 ticket status และเวลาปิดเป็นค่า ณ สิ้นช่วงข้อมูล (2026-11-30)
+      จับคู่กับสายด้วยเบอร์และเวลา (ไม่มี key เชื่อม) ticket ที่ไม่มีสายคู่ is_matched เป็น false
+    columns:
+      - name: ticket_id
+        description: รหัส ticket (key)
+        tests: [unique, not_null]
+      - name: customer_id
+        description: ลูกค้าเจ้าของ ticket
+        tests:
+          - not_null
+          - relationships:
+              to: ref('dim_customers')
+              field: customer_id
+      - name: agent_id
+        description: agent ที่รับเรื่อง
+        tests:
+          - not_null
+          - relationships:
+              to: ref('dim_agents')
+              field: agent_id
+      - name: category_id
+        description: หมวดของ ticket
+        tests:
+          - not_null
+          - relationships:
+              to: ref('dim_categories')
+              field: category_id
+      - name: ticket_date
+        description: วันที่เปิด ticket (partition)
+        tests:
+          - not_null
+          - relationships:
+              to: ref('dim_date')
+              field: date_day
+      - name: created_at
+        description: เวลาเปิด ticket
+        tests: [not_null]
+      - name: closed_at
+        description: เวลาปิด (ว่างถ้ายังเปิดอยู่)
+      - name: closed_date
+        description: วันที่ปิด
+        tests:
+          - relationships:
+              to: ref('dim_date')
+              field: date_day
+              config:
+                where: "closed_date is not null"
+      - name: status
+        description: Open หรือ Closed
+        tests:
+          - accepted_values:
+              values: [Open, Closed]
+      - name: is_closed
+        description: ปิดแล้วหรือไม่
+        tests: [not_null]
+      - name: priority
+        description: ความสำคัญ
+        tests:
+          - accepted_values:
+              values: [Low, Medium, High, Urgent]
+      - name: service_type
+        description: ประเภทบริการ
+      - name: auth_level
+        description: ระดับการยืนยันตัวตน
+      - name: is_escalated
+        description: ถูก escalate หรือไม่
+        tests: [not_null]
+      - name: resolution_min
+        description: นาทีตั้งแต่เปิดถึงปิด (ว่างถ้ายังเปิด)
+      - name: is_matched
+        description: จับคู่กับสายได้หรือไม่
+        tests: [not_null]
+      - name: matched_call_id
+        description: สายที่จับคู่
+        tests:
+          - relationships:
+              to: ref('fct_calls')
+              field: call_id
+              config:
+                where: "matched_call_id is not null"
+
+  - name: fct_agent_shifts
+    description: >
+      1 แถวต่อ 1 agent ต่อวัน เก็บกะและ talk time ซึ่งเป็นตัวตั้งและตัวหารของ occupancy
+      (talk_sec / (available_min * 60)) อัตราคำนวณใน report
+    columns:
+      - name: shift_id
+        description: รหัสกะ (key)
+        tests: [unique, not_null]
+      - name: shift_date
+        description: วันที่ของกะ (partition)
+        tests:
+          - not_null
+          - relationships:
+              to: ref('dim_date')
+              field: date_day
+      - name: agent_id
+        description: agent
+        tests:
+          - not_null
+          - relationships:
+              to: ref('dim_agents')
+              field: agent_id
+      - name: shift_start_at
+        description: เวลาเริ่มกะ
+      - name: shift_end_at
+        description: เวลาเลิกกะ
+      - name: scheduled_min
+        description: ความยาวกะ (นาที)
+      - name: break_min
+        description: เวลาพัก (นาที)
+      - name: available_min
+        description: นาทีทำงานสุทธิ (กะ - พัก) ตัวหารของ occupancy
+        tests: [not_null]
+      - name: talk_sec
+        description: เวลาคุยทั้งหมดของ agent ในวันนั้น (inbound + outbound)
+        tests: [not_null]
+      - name: inbound_talk_sec
+        description: เวลาคุยสาย inbound
+      - name: outbound_talk_sec
+        description: เวลาคุยสาย outbound
+      - name: calls_answered
+        description: จำนวนสาย inbound ที่รับ
+      - name: outbound_calls
+        description: จำนวนสาย outbound ที่โทรออก
+
+  - name: fct_csat
+    description: >
+      1 แถวต่อ 1 คำตอบ CSAT นับตามวันที่ตอบ agent และหมวดมาจาก ticket ที่ถูกประเมิน
+    columns:
+      - name: survey_id
+        description: รหัสแบบสอบถาม (key)
+        tests: [unique, not_null]
+      - name: ticket_id
+        description: ticket ที่ถูกประเมิน (1 คำตอบต่อ 1 ticket)
+        tests:
+          - unique
+          - not_null
+          - relationships:
+              to: ref('fct_tickets')
+              field: ticket_id
+      - name: score
+        description: คะแนน 1-5
+        tests:
+          - accepted_values:
+              values: [1, 2, 3, 4, 5]
+              quote: false
+      - name: responded_at
+        description: เวลาที่ตอบ
+        tests: [not_null]
+      - name: response_date
+        description: วันที่ตอบ (partition)
+        tests:
+          - not_null
+          - relationships:
+              to: ref('dim_date')
+              field: date_day
+      - name: agent_id
+        description: agent ของ ticket
+        tests:
+          - not_null
+          - relationships:
+              to: ref('dim_agents')
+              field: agent_id
+      - name: category_id
+        description: หมวดของ ticket
+        tests:
+          - not_null
+          - relationships:
+              to: ref('dim_categories')
+              field: category_id
+      - name: customer_id
+        description: ลูกค้าเจ้าของ ticket
+        tests:
+          - relationships:
+              to: ref('dim_customers')
+              field: customer_id

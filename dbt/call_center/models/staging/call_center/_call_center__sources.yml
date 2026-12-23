@@ -1,0 +1,78 @@
+version: 2
+
+# Raw tables loaded by the Airflow DAGs. They hold intentional dirty data,
+# so source tests only warn. The strict tests are on staging and marts.
+sources:
+  - name: raw
+    description: ข้อมูลดิบที่โหลดจาก CSV ผ่าน GCS (ยังไม่ล้าง)
+    database: "{{ env_var('GCP_PROJECT_ID') }}"
+    schema: "{{ env_var('BQ_RAW_DATASET') }}"
+    tables:
+      - name: call_logs
+        description: 1 แถวต่อ 1 leg ของสาย (ตาราง partition ตามวันที่โหลด, call_date มีเฉพาะ leg แรก)
+        columns:
+          - name: row_no
+            description: ลำดับ leg ต่อเนื่องทั้งช่วงข้อมูล
+            tests:
+              - unique:
+                  config: {severity: warn}
+              - not_null:
+                  config: {severity: warn}
+          - name: status
+            description: สถานะของ leg (พิมพ์ใหญ่เล็กไม่ตรงกันโดยตั้งใจ)
+            tests:
+              - accepted_values:
+                  values: [answered, Answered, Waiting, unanswered]
+                  config: {severity: warn}
+      - name: tickets
+        description: 1 แถวต่อ 1 ticket (วันที่หลายรูปแบบ, ไม่มี key เชื่อมกับสาย)
+        columns:
+          - name: ticket_id
+            description: รหัส ticket
+            tests:
+              - unique:
+                  config: {severity: warn}
+              - not_null:
+                  config: {severity: warn}
+      - name: customers
+        description: 1 แถวต่อ 1 ลูกค้า
+        columns:
+          - name: customer_id
+            description: รหัสลูกค้า
+            tests:
+              - unique:
+                  config: {severity: warn}
+              - not_null:
+                  config: {severity: warn}
+      - name: agents
+        description: agent สมมติ 6 คน
+        columns:
+          - name: agent_id
+            description: รหัส agent
+            tests:
+              - unique:
+                  config: {severity: warn}
+              - not_null:
+                  config: {severity: warn}
+      - name: categories
+        description: หมวดของ ticket
+        columns:
+          - name: category_id
+            description: รหัสหมวด
+            tests:
+              - unique:
+                  config: {severity: warn}
+              - not_null:
+                  config: {severity: warn}
+      - name: agent_shifts
+        description: กะของ agent ต่อวัน
+      - name: csat_surveys
+        description: คำตอบแบบสอบถาม CSAT
+        columns:
+          - name: survey_id
+            description: รหัสแบบสอบถาม
+            tests:
+              - unique:
+                  config: {severity: warn}
+              - not_null:
+                  config: {severity: warn}

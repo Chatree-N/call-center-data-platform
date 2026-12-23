@@ -1,0 +1,237 @@
+version: 2
+
+models:
+  - name: stg_call_logs
+    description: >
+      1 แถวต่อ 1 leg ของสาย (IVR, Queue, agent หรือ outbound) ล้างแล้ว
+      วันของทุก leg มาจาก partition ของไฟล์ (file_date) เพราะ call_date มีเฉพาะ leg แรก
+    columns:
+      - name: row_no
+        description: ลำดับ leg ต่อเนื่องทั้งช่วงข้อมูล ใช้เรียง leg ให้ติดกันตามสาย
+        tests: [unique, not_null]
+      - name: file_date
+        description: วันของไฟล์ที่โหลด (_PARTITIONDATE) เท่ากับวันที่สายเริ่ม
+        tests: [not_null]
+      - name: direction
+        description: inbound หรือ outbound
+        tests:
+          - accepted_values:
+              values: [inbound, outbound]
+      - name: is_first_leg
+        description: true เมื่อเป็น leg แรกของสาย (call_date ไม่ว่าง)
+        tests: [not_null]
+      - name: call_date
+        description: วันที่ของสาย มีเฉพาะ leg แรก
+      - name: leg_started_at
+        description: เวลาเริ่ม leg (file_date + call_time)
+        tests: [not_null]
+      - name: leg_ended_at
+        description: เวลาจบ leg (เริ่ม + ringing + talking)
+        tests: [not_null]
+      - name: leg_type
+        description: ชนิดของ leg แบบเดียวทั้งชื่อ IVR/Queue สองแบบ (ivr, queue, agent, outbound)
+        tests:
+          - accepted_values:
+              values: [ivr, queue, agent, outbound]
+      - name: agent_extension
+        description: extension ของ agent สำหรับ leg ชนิด agent และ outbound
+        tests:
+          - relationships:
+              to: ref('stg_agents')
+              field: extension
+              config:
+                where: "agent_extension is not null"
+      - name: customer_phone_hash
+        description: hash ของเบอร์ลูกค้า (ฝั่งผู้โทรของ inbound หรือปลายทางของ outbound)
+        tests: [not_null]
+      - name: status_clean
+        description: สถานะที่ทำให้พิมพ์เล็กแล้ว (answered, unanswered, waiting)
+        tests:
+          - accepted_values:
+              values: [answered, unanswered, waiting]
+      - name: ringing_sec
+        description: เวลาเสียงเรียกหรือรอ (วินาที)
+        tests: [not_null]
+      - name: talking_sec
+        description: เวลาคุย (วินาที)
+        tests: [not_null]
+
+  - name: stg_tickets
+    description: >
+      1 แถวต่อ 1 ticket วันที่ 3 รูปแบบถูกแปลงเป็นวันที่จริง ตัดชื่อและเบอร์ลูกค้าออก
+      status และเวลาปิดเป็นค่า ณ สิ้นช่วงข้อมูล (2026-11-30)
+    columns:
+      - name: ticket_id
+        description: รหัส ticket
+        tests: [unique, not_null]
+      - name: file_date
+        description: วันของไฟล์ที่โหลด (_PARTITIONDATE) เท่ากับวันที่เปิด ticket
+        tests: [not_null]
+      - name: ticket_date
+        description: วันที่เปิด ticket
+        tests: [not_null]
+      - name: created_at
+        description: เวลาเปิด ticket
+        tests: [not_null]
+      - name: closed_at
+        description: เวลาปิด ticket (ว่างถ้ายังเปิดอยู่)
+      - name: customer_phone_hash
+        description: hash ของเบอร์ลูกค้า ใช้ join กับ customers และสาย
+        tests:
+          - not_null
+          - relationships:
+              to: ref('stg_customers')
+              field: customer_phone_hash
+      - name: service_type
+        description: ประเภทบริการ
+        tests:
+          - accepted_values:
+              values: [Inquiry, Request, Problem, Complaint]
+      - name: category_name
+        description: ชื่อหมวด (ไม่มี category_id ในข้อมูลดิบ)
+        tests:
+          - relationships:
+              to: ref('stg_categories')
+              field: category_name
+      - name: auth_level
+        description: ระดับการยืนยันตัวตน
+        tests:
+          - accepted_values:
+              values: [Verified, Partial, Unverified]
+      - name: status
+        description: Open หรือ Closed ณ สิ้นช่วงข้อมูล
+        tests:
+          - accepted_values:
+              values: [Open, Closed]
+      - name: priority
+        description: ความสำคัญ
+        tests:
+          - accepted_values:
+              values: [Low, Medium, High, Urgent]
+      - name: is_escalated
+        description: ถูก escalate หรือไม่
+        tests: [not_null]
+      - name: agent_name
+        description: ชื่อ agent ที่รับเรื่อง (ไม่มี agent_id ในข้อมูลดิบ)
+        tests:
+          - relationships:
+              to: ref('stg_agents')
+              field: agent_name
+
+  - name: stg_customers
+    description: 1 แถวต่อ 1 ลูกค้า ตัดชื่อและเบอร์ออก เหลือ hash ของเบอร์
+    columns:
+      - name: customer_id
+        description: รหัสลูกค้า
+        tests: [unique, not_null]
+      - name: customer_phone_hash
+        description: hash ของเบอร์ลูกค้า (เบอร์ไม่ซ้ำกันระหว่างลูกค้า)
+        tests: [unique, not_null]
+      - name: customer_type
+        description: ประเภทลูกค้า
+        tests:
+          - accepted_values:
+              values: [Individual, Business]
+      - name: segment
+        description: กลุ่มลูกค้า
+        tests:
+          - accepted_values:
+              values: [Standard, Silver, Gold]
+      - name: province
+        description: จังหวัด
+        tests: [not_null]
+      - name: signup_date
+        description: วันที่สมัคร
+        tests: [not_null]
+
+  - name: stg_agents
+    description: 1 แถวต่อ 1 agent (ข้อมูลสมมติ)
+    columns:
+      - name: agent_id
+        description: รหัส agent
+        tests: [unique, not_null]
+      - name: agent_name
+        description: ชื่อ agent
+        tests: [unique, not_null]
+      - name: extension
+        description: เบอร์ภายใน ใช้เป็น destination ของ leg inbound และ caller_id ของ outbound
+        tests: [unique, not_null]
+      - name: team
+        description: ทีม
+        tests:
+          - accepted_values:
+              values: [Team A, Team B]
+      - name: hire_date
+        description: วันที่เริ่มงาน
+        tests: [not_null]
+
+  - name: stg_categories
+    description: 1 แถวต่อ 1 หมวดของ ticket
+    columns:
+      - name: category_id
+        description: รหัสหมวด
+        tests: [unique, not_null]
+      - name: category_name
+        description: ชื่อหมวด
+        tests: [unique, not_null]
+      - name: category_group
+        description: กลุ่มของหมวด
+        tests: [not_null]
+
+  - name: stg_agent_shifts
+    description: 1 แถวต่อ 1 agent ต่อวัน
+    columns:
+      - name: shift_id
+        description: รหัสกะ (วันที่ต่อด้วย agent_id)
+        tests: [unique, not_null]
+      - name: file_date
+        description: วันของไฟล์ที่โหลด (_PARTITIONDATE)
+        tests: [not_null]
+      - name: shift_date
+        description: วันที่ของกะ
+        tests: [not_null]
+      - name: agent_id
+        description: รหัส agent
+        tests:
+          - relationships:
+              to: ref('stg_agents')
+              field: agent_id
+      - name: shift_start_at
+        description: เวลาเริ่มกะ
+        tests: [not_null]
+      - name: shift_end_at
+        description: เวลาเลิกกะ
+        tests: [not_null]
+      - name: break_min
+        description: เวลาพัก (นาที)
+        tests: [not_null]
+      - name: scheduled_min
+        description: ความยาวกะ (นาที)
+      - name: available_min
+        description: เวลากะหักเวลาพัก (นาที) ใช้เป็นตัวหารของ occupancy
+        tests: [not_null]
+
+  - name: stg_csat_surveys
+    description: 1 แถวต่อ 1 คำตอบ CSAT
+    columns:
+      - name: survey_id
+        description: รหัสแบบสอบถาม
+        tests: [unique, not_null]
+      - name: ticket_id
+        description: ticket ที่ถูกประเมิน
+        tests:
+          - relationships:
+              to: ref('stg_tickets')
+              field: ticket_id
+      - name: score
+        description: คะแนน 1-5
+        tests:
+          - accepted_values:
+              values: [1, 2, 3, 4, 5]
+              quote: false
+      - name: responded_at
+        description: เวลาที่ตอบ
+        tests: [not_null]
+      - name: file_date
+        description: วันของไฟล์ที่โหลด (_PARTITIONDATE) เท่ากับวันที่ตอบ
+        tests: [not_null]

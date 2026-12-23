@@ -1,0 +1,96 @@
+version: 2
+
+models:
+  - name: int_call_legs__sessionized
+    description: >
+      1 แถวต่อ 1 leg ของสาย พร้อม call_id, ลำดับ leg, agent และลูกค้า
+      สายที่ agent แรกไม่รับมี 4 leg (ivr, queue, agent ไม่รับ, agent รับ) และเก็บครบทุก leg
+    columns:
+      - name: call_id
+        description: รหัสสาย (CL + row_no ของ leg แรก) เหมือนเดิมทุกครั้งที่สร้างจากข้อมูลชุดเดิม
+        tests: [not_null]
+      - name: call_leg_id
+        description: รหัส leg (call_id ต่อด้วยลำดับ leg)
+        tests: [unique, not_null]
+      - name: leg_seq
+        description: ลำดับ leg ภายในสาย เริ่มที่ 1
+        tests: [not_null]
+      - name: row_no
+        description: ลำดับ leg ต่อเนื่องทั้งช่วงข้อมูล (มาจากข้อมูลต้นทาง)
+        tests: [unique, not_null]
+      - name: call_date
+        description: วันที่ของสาย (จาก partition ของไฟล์)
+        tests: [not_null]
+      - name: call_started_at
+        description: เวลาเริ่มสาย (เริ่ม leg แรก)
+        tests: [not_null]
+      - name: direction
+        description: inbound หรือ outbound
+        tests:
+          - accepted_values:
+              values: [inbound, outbound]
+      - name: is_first_leg
+        description: true เมื่อเป็น leg แรกของสาย
+      - name: leg_type
+        description: ivr, queue, agent หรือ outbound
+        tests:
+          - accepted_values:
+              values: [ivr, queue, agent, outbound]
+      - name: leg_started_at
+        description: เวลาเริ่ม leg
+      - name: leg_ended_at
+        description: เวลาจบ leg (เริ่ม + ringing + talking)
+      - name: status_clean
+        description: answered, unanswered หรือ waiting
+      - name: ringing_sec
+        description: เวลาเสียงเรียกหรือรอ (วินาที)
+      - name: talking_sec
+        description: เวลาคุย (วินาที)
+      - name: agent_id
+        description: agent ของ leg ชนิด agent และ outbound
+        tests:
+          - relationships:
+              to: ref('stg_agents')
+              field: agent_id
+              config:
+                where: "agent_id is not null"
+      - name: agent_attempt
+        description: ลำดับของ leg agent ในสาย (1 = agent แรก, 2 = หลังจาก agent แรกไม่รับ)
+      - name: is_answered_agent_leg
+        description: true เมื่อ leg นี้คือ agent ที่รับสายจริง
+        tests: [not_null]
+      - name: customer_id
+        description: ลูกค้าเจ้าของเบอร์
+        tests:
+          - not_null
+          - relationships:
+              to: ref('stg_customers')
+              field: customer_id
+      - name: customer_phone_hash
+        description: hash ของเบอร์ลูกค้า (ใช้จับคู่กับ ticket ไม่นำไปแสดงใน marts)
+
+  - name: int_tickets__matched_to_calls
+    description: >
+      1 แถวต่อ 1 ticket จับคู่กับสาย inbound ที่รับแล้วของลูกค้าเดียวกัน
+      (เบอร์เดียวกัน และ ticket เปิดระหว่างเริ่มคุยถึง 15 นาทีหลังจบสาย) ticket ที่ไม่มีสายคู่มี is_matched เป็น false
+    columns:
+      - name: ticket_id
+        description: รหัส ticket
+        tests: [unique, not_null]
+      - name: is_matched
+        description: จับคู่กับสายได้หรือไม่
+        tests: [not_null]
+      - name: matched_call_id
+        description: call_id ของสายที่จับคู่ (ว่างถ้าไม่มี)
+        tests:
+          - relationships:
+              to: ref('int_call_legs__sessionized')
+              field: call_id
+              config:
+                where: "matched_call_id is not null"
+      - name: matched_agent_id
+        description: agent ที่รับสายที่จับคู่
+      - name: match_gap_sec
+        description: ticket เปิดหลังเริ่มคุยกี่วินาที
+      - name: agent_name_matches_call
+        description: ชื่อ agent ใน ticket ตรงกับ agent ที่รับสายหรือไม่ (ว่างถ้าไม่มีสายคู่)
